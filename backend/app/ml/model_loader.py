@@ -72,3 +72,70 @@ class ModelLoader:
 # Global model loader instance
 model_loader = ModelLoader()
 
+"""Save/load helpers for Khmer LSTM LM."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Tuple, Optional
+
+import torch
+import sentencepiece as spm
+
+from models import LSTMLM
+
+
+@dataclass
+class CheckpointMeta:
+    vocab_size: int
+    pad_id: int
+    emb_dim: int
+    hid_dim: int
+    layers: int
+
+
+def save_checkpoint(
+    model: LSTMLM,
+    path: str,
+    meta: CheckpointMeta,
+) -> None:
+    """Save model weights + architecture metadata."""
+    torch.save(
+        {
+            "model_state": model.state_dict(),
+            "vocab_size": meta.vocab_size,
+            "pad_id": meta.pad_id,
+            "emb_dim": meta.emb_dim,
+            "hid_dim": meta.hid_dim,
+            "layers": meta.layers,
+        },
+        path,
+    )
+
+
+def load_checkpoint(path: str, device: str = "cpu") -> Tuple[LSTMLM, CheckpointMeta]:
+    """Load model + metadata from a .pt file."""
+    ckpt = torch.load(path, map_location=device)
+
+    meta = CheckpointMeta(
+        vocab_size=int(ckpt["vocab_size"]),
+        pad_id=int(ckpt["pad_id"]),
+        emb_dim=int(ckpt.get("emb_dim", 256)),
+        hid_dim=int(ckpt.get("hid_dim", 512)),
+        layers=int(ckpt.get("layers", 2)),
+    )
+
+    model = LSTMLM(
+        vocab_size=meta.vocab_size,
+        emb_dim=meta.emb_dim,
+        hid_dim=meta.hid_dim,
+        layers=meta.layers,
+        pad_id=meta.pad_id,
+    ).to(device)
+    model.load_state_dict(ckpt["model_state"])
+    model.eval()
+    return model, meta
+
+
+def load_sentencepiece(model_file: str) -> spm.SentencePieceProcessor:
+    return spm.SentencePieceProcessor(model_file=model_file)

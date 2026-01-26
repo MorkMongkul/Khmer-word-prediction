@@ -81,3 +81,54 @@ class PredictionEngine:
 # Global prediction engine instance
 prediction_engine = PredictionEngine()
 
+"""Inference utilities + CLI for Khmer LSTM LM.
+
+Example:
+  python inference.py --ckpt khmer_lstm_lm.pt --spm kh_spm.model --prompt "ខ្ញុំចង់" --max_new_tokens 30
+"""
+
+from __future__ import annotations
+
+import argparse
+import torch
+
+from model_loader import load_checkpoint, load_sentencepiece
+
+
+@torch.no_grad()
+def generate_text(model, sp, text: str, max_new_tokens: int = 20, device: str = "cpu") -> str:
+    """Greedy decoding (argmax) like your notebook."""
+    model.eval()
+
+    ids = [sp.bos_id()] + sp.encode(text, out_type=int)
+    x = torch.tensor(ids, device=device, dtype=torch.long).unsqueeze(0)
+
+    h = None
+    for _ in range(max_new_tokens):
+        logits, h = model(x[:, -1:], h)  # feed only last token (like your notebook)
+        next_id = torch.argmax(logits[0, -1], dim=-1)
+        x = torch.cat([x, next_id.view(1, 1)], dim=1)
+        if next_id.item() == sp.eos_id():
+            break
+
+    return sp.decode(x[0].tolist())
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--ckpt", required=True, help="Path to .pt checkpoint (torch.save dict)")
+    p.add_argument("--spm", required=True, help="Path to SentencePiece .model")
+    p.add_argument("--prompt", required=True, help="Prompt text (Khmer)")
+    p.add_argument("--max_new_tokens", type=int, default=20)
+    args = p.parse_args()
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, _ = load_checkpoint(args.ckpt, device=device)
+    sp = load_sentencepiece(args.spm)
+
+    out = generate_text(model, sp, args.prompt, max_new_tokens=args.max_new_tokens, device=device)
+    print(out)
+
+
+if __name__ == "__main__":
+    main()
