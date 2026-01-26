@@ -5,7 +5,9 @@ These classes wrap the saved model dictionaries and provide predict methods
 from typing import List, Tuple, Dict
 from collections import defaultdict
 import math
-
+from __future__ import annotations
+import torch
+import torch.nn as nn
 
 class BigramModel:
     """Bigram language model with Add-k smoothing"""
@@ -122,3 +124,39 @@ class TrigramModel:
         # Sort by probability and return top_n
         predictions.sort(key=lambda x: x[1], reverse=True)
         return predictions[:top_n]
+
+"""Model definitions for Khmer LSTM language model."""
+
+
+class LSTMLM(nn.Module):
+    def __init__(self, vocab_size: int, emb_dim: int = 256, hid_dim: int = 512, layers: int = 2, pad_id: int = 0):
+        super().__init__()
+        self.vocab_size = vocab_size
+        self.emb_dim = emb_dim
+        self.hid_dim = hid_dim
+        self.layers = layers
+        self.pad_id = pad_id
+
+        self.emb = nn.Embedding(vocab_size, emb_dim, padding_idx=pad_id)
+        self.lstm = nn.LSTM(
+            emb_dim,
+            hid_dim,
+            layers,
+            batch_first=True,
+            dropout=0.2 if layers > 1 else 0.0,
+        )
+        self.fc = nn.Linear(hid_dim, vocab_size)
+
+    def forward(self, x: torch.Tensor, h=None):
+        # x: [B, T]
+        x = self.emb(x)          # [B, T, E]
+        x, h = self.lstm(x, h)   # [B, T, H]
+        logits = self.fc(x)      # [B, T, V]
+        return logits, h
+
+    @torch.no_grad()
+    def step(self, token_id: int, h=None, device: str = "cpu"):
+        """One-step forward: returns logits for next token + updated hidden state."""
+        x = torch.tensor([[token_id]], device=device, dtype=torch.long)
+        logits, h = self.forward(x, h)
+        return logits[0, -1], h
